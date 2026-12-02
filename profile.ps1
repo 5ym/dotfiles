@@ -21,3 +21,25 @@ if ((Get-Module PSReadLine).Version -ge [version]'2.1') {
         ListPredictionSelected = "$esc[48;2;221;244;255m"
     }
 }
+
+# フォルダごとに Claude Code のアカウントを分ける。今いるフォルダから上にたどって .claude-config-dir があれば、
+# その中に書いた設定フォルダ (そのファイルからの相対パスか絶対パス) を CLAUDE_CONFIG_DIR にして claude を起動する。
+# 環境変数は起動した claude にだけ渡し、シェルには残さない。
+function claude {
+    $exe = (Get-Command claude -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $dir = (Get-Location).ProviderPath
+    $config = $null
+    while ($dir) {
+        $marker = Join-Path $dir '.claude-config-dir'
+        if (Test-Path -LiteralPath $marker -PathType Leaf) {
+            $target = (Get-Content -LiteralPath $marker -TotalCount 1).Trim()
+            $config = if ([IO.Path]::IsPathRooted($target)) { $target } else { Join-Path $dir $target }
+            break
+        }
+        $dir = Split-Path $dir -Parent
+    }
+    if (-not $config) { & $exe @args; return }
+    $old = $env:CLAUDE_CONFIG_DIR
+    $env:CLAUDE_CONFIG_DIR = $config
+    try { & $exe @args } finally { $env:CLAUDE_CONFIG_DIR = $old }
+}
